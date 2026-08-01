@@ -1,0 +1,227 @@
+{
+  "name": "Instagram Reel -> WhatsApp Tool Extractor",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "label:ReelBot"
+        },
+        "options": {}
+      },
+      "id": "gmail-trigger",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [-160, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = [];\nfor (const item of $input.all()) {\n  const j = item.json;\n  const haystack = [j.subject, j.snippet, j.textPlain, j.textHtml, j.text]\n    .filter(Boolean)\n    .join('\\n');\n  const match = haystack.match(/https?:\\/\\/(?:www\\.)?instagram\\.com\\/(?:reel|reels|p)\\/[A-Za-z0-9_-]+/);\n  if (!match) continue;\n  const url = match[0].replace('/reels/', '/reel/');\n  items.push({ json: { reelUrl: url } });\n}\nreturn items;"
+      },
+      "id": "extract-url",
+      "name": "Extract Reel URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [60, 0]
+    },
+    {
+      "parameters": {
+        "fileSelector": "/data/shared/processed_urls.json",
+        "options": {}
+      },
+      "id": "read-dedupe",
+      "name": "Read Dedupe Store",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [280, 0]
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "id": "parse-dedupe",
+      "name": "Parse Dedupe JSON",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [500, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const url = $('Extract Reel URL').first().json.reelUrl;\nlet seen = [];\ntry {\n  const parsed = $input.first().json.data;\n  if (Array.isArray(parsed)) seen = parsed;\n  else if (Array.isArray(parsed?.urls)) seen = parsed.urls;\n} catch (e) {\n  seen = [];\n}\nif (seen.includes(url)) return [];\nreturn [{ json: { reelUrl: url, seen } }];"
+      },
+      "id": "dedupe-check",
+      "name": "Skip If Already Sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8899/process",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $json.reelUrl }) }}",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "id": "helper-process",
+      "name": "Download + Transcribe + OCR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'meta-llama/llama-3.3-70b-instruct:free',\n  messages: [\n    { role: 'system', content: 'You extract software/tool information from social media reel content. A single reel often covers SEVERAL tools — extract every distinct one. Respond with ONLY a JSON object, no markdown fences, no prose. Schema: {\"tools\": [{\"tool_name\": string, \"link\": string, \"description\": string}]}. Use an empty string for any field you cannot determine. NEVER invent or guess a URL — if no link appears in the source text, use an empty string. The on-screen text is OCR output and may be garbled; use it to corroborate names, not as authoritative spelling.' },\n    { role: 'user', content: 'CAPTION:\\n' + ($json.caption || '(none)') + '\\n\\nTRANSCRIPT:\\n' + ($json.transcript || '(none)') + '\\n\\nON-SCREEN TEXT:\\n' + ($json.ocr_text || '(none)') }\n  ],\n  temperature: 0.1\n}) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "openrouter",
+      "name": "Extract Tool Info (OpenRouter)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const src = $('Download + Transcribe + OCR').first().json;\nconst reelUrl = $('Skip If Already Sent').first().json.reelUrl;\nconst seen = $('Skip If Already Sent').first().json.seen || [];\n\nlet tools = [];\ntry {\n  let raw = $input.first().json.choices[0].message.content.trim();\n  raw = raw.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();\n  const parsed = JSON.parse(raw);\n  if (Array.isArray(parsed.tools)) tools = parsed.tools;\n  else if (parsed.tool_name) tools = [parsed];\n} catch (e) {\n  tools = [];\n}\n\n// Regex backstop: only real URLs present in the source text are trusted.\nconst haystack = [src.caption, src.transcript, src.ocr_text].filter(Boolean).join('\\n');\nconst found = haystack.match(/https?:\\/\\/[^\\s<>\"')]+/g) || [];\nconst external = found.filter(u => !/instagram\\.com/i.test(u));\n\nfor (const t of tools) {\n  // Drop any model-produced link that does not literally appear in the source.\n  if (t.link && !haystack.includes(t.link)) t.link = '';\n  if (!t.link) {\n    const match = external.find(u => t.tool_name && u.toLowerCase().includes(String(t.tool_name).toLowerCase().replace(/\\s+/g, '')));\n    if (match) t.link = match;\n  }\n}\n\nconst unresolved = tools.filter(t => !t.link && t.tool_name).map(t => t.tool_name);\n\nreturn [{ json: { tools, unresolved, reelUrl, seen } }];"
+      },
+      "id": "format-result",
+      "name": "Parse + URL Backstop",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1380, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8899/resolve",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ names: $json.unresolved, context: '' }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "resolve-links",
+      "name": "Look Up Missing Links",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1600, 0],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev = $('Parse + URL Backstop').first().json;\nconst tools = prev.tools || [];\nconst reelUrl = prev.reelUrl;\nconst seen = prev.seen || [];\n\nlet resolved = {};\ntry {\n  resolved = $input.first().json.links || {};\n} catch (e) {\n  resolved = {};\n}\n\nlet body;\nif (!tools.length) {\n  body = 'No tool could be extracted from this reel.';\n} else {\n  body = tools.map(t => {\n    const name = t.tool_name || 'Unknown tool';\n    let line;\n    if (t.link) {\n      // Link appeared verbatim in the reel itself — trustworthy.\n      line = `🔗 ${t.link}`;\n    } else if (resolved[name]) {\n      line = `🔗 ${resolved[name]}  (best guess)`;\n    } else {\n      const q = encodeURIComponent(name + ' tool');\n      line = `🔍 https://www.google.com/search?q=${q}`;\n    }\n    const desc = t.description || '(no description extracted)';\n    return `🔧 ${name}\\n${line}\\n📝 ${desc}`;\n  }).join('\\n\\n');\n}\n\nconst header = tools.length > 1 ? `Found ${tools.length} tools:\\n\\n` : '';\nconst message = `${header}${body}\\n\\nReel: ${reelUrl}`;\n\nreturn [{ json: { message, reelUrl, seen: [...seen, reelUrl] } }];"
+      },
+      "id": "build-message",
+      "name": "Build Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1820, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v20.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  messaging_product: 'whatsapp',\n  to: $env.WHATSAPP_RECIPIENT,\n  type: 'text',\n  text: { body: $json.message }\n}) }}",
+        "options": {}
+      },
+      "id": "whatsapp-send",
+      "name": "Send WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1600, 0]
+    },
+    {
+      "parameters": {
+        "operation": "toJson",
+        "mode": "raw",
+        "jsonData": "={{ JSON.stringify($('Build Message').first().json.seen) }}",
+        "options": {
+          "fileName": "processed_urls.json"
+        }
+      },
+      "id": "to-file",
+      "name": "Convert To File",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [2040, 0]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "/data/shared/processed_urls.json",
+        "options": {}
+      },
+      "id": "write-dedupe",
+      "name": "Write Dedupe Store",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [2260, 0]
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": {
+      "main": [[{ "node": "Extract Reel URL", "type": "main", "index": 0 }]]
+    },
+    "Extract Reel URL": {
+      "main": [[{ "node": "Read Dedupe Store", "type": "main", "index": 0 }]]
+    },
+    "Read Dedupe Store": {
+      "main": [[{ "node": "Parse Dedupe JSON", "type": "main", "index": 0 }]]
+    },
+    "Parse Dedupe JSON": {
+      "main": [[{ "node": "Skip If Already Sent", "type": "main", "index": 0 }]]
+    },
+    "Skip If Already Sent": {
+      "main": [[{ "node": "Download + Transcribe + OCR", "type": "main", "index": 0 }]]
+    },
+    "Download + Transcribe + OCR": {
+      "main": [[{ "node": "Extract Tool Info (OpenRouter)", "type": "main", "index": 0 }]]
+    },
+    "Extract Tool Info (OpenRouter)": {
+      "main": [[{ "node": "Parse + URL Backstop", "type": "main", "index": 0 }]]
+    },
+    "Parse + URL Backstop": {
+      "main": [[{ "node": "Look Up Missing Links", "type": "main", "index": 0 }]]
+    },
+    "Look Up Missing Links": {
+      "main": [[{ "node": "Build Message", "type": "main", "index": 0 }]]
+    },
+    "Build Message": {
+      "main": [[{ "node": "Send WhatsApp", "type": "main", "index": 0 }]]
+    },
+    "Send WhatsApp": {
+      "main": [[{ "node": "Convert To File", "type": "main", "index": 0 }]]
+    },
+    "Convert To File": {
+      "main": [[{ "node": "Write Dedupe Store", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

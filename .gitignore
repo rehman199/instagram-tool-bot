@@ -1,0 +1,18 @@
+# Secrets
+.env
+
+# n8n state (workflows, credentials, sqlite db)
+n8n_data/
+
+# Runtime state, not source
+shared/processed_urls.json
+
+# Python
+helper/venv/
+helper/__pycache__/
+
+# Logs
+helper/*.log
+*.log
+
+.DS_Store
