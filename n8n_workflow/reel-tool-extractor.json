@@ -108,7 +108,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({\n  model: 'google/gemma-4-31b-it:free',\n  messages: [\n    { role: 'system', content: 'You extract software/tool information from social media reel content. A single reel often covers SEVERAL tools — extract every distinct one. Respond with ONLY a JSON object, no markdown fences, no prose. Schema: {\"tools\": [{\"tool_name\": string, \"link\": string, \"description\": string}]}. Use an empty string for any field you cannot determine. NEVER invent or guess a URL — if no link appears in the source text, use an empty string. The on-screen text is OCR output and may be garbled; use it to corroborate names, not as authoritative spelling.' },\n    { role: 'user', content: 'CAPTION:\\n' + ($json.caption || '(none)') + '\\n\\nTRANSCRIPT:\\n' + ($json.transcript || '(none)') + '\\n\\nON-SCREEN TEXT:\\n' + ($json.ocr_text || '(none)') }\n  ],\n  temperature: 0.1\n}) }}",
+        "jsonBody": "={{ JSON.stringify({\n  models: [\n    'google/gemma-4-31b-it:free',\n    'nvidia/nemotron-3-super-120b-a12b:free',\n    'openai/gpt-oss-20b:free',\n    'nvidia/nemotron-3-nano-30b-a3b:free'\n  ],\n  messages: [\n    { role: 'system', content: 'You extract software/tool information from social media reel content. A single reel often covers SEVERAL tools — extract every distinct one. Respond with ONLY a JSON object, no markdown fences, no prose. Schema: {\"tools\": [{\"tool_name\": string, \"link\": string, \"description\": string}]}. Use an empty string for any field you cannot determine. NEVER invent or guess a URL — if no link appears in the source text, use an empty string. The on-screen text is OCR output and may be garbled; use it to corroborate names, not as authoritative spelling.' },\n    { role: 'user', content: 'CAPTION:\\n' + ($json.caption || '(none)') + '\\n\\nTRANSCRIPT:\\n' + ($json.transcript || '(none)') + '\\n\\nON-SCREEN TEXT:\\n' + ($json.ocr_text || '(none)') }\n  ],\n  temperature: 0.1\n}) }}",
         "options": {
           "timeout": 120000
         }
@@ -120,7 +120,10 @@
       "position": [
         1160,
         0
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
