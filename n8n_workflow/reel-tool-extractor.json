@@ -194,9 +194,21 @@
     },
     {
       "parameters": {
+        "jsCode": "// convertToFile(mode:each) serialises this item's json verbatim,\n// so emit the exact shape the dedupe store should hold on disk.\nconst seen = $('Build Message').first().json.seen || [];\nreturn [{ json: { urls: seen } }];"
+      },
+      "id": "build-dedupe-payload",
+      "name": "Build Dedupe Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "operation": "toJson",
-        "mode": "raw",
-        "jsonData": "={{ JSON.stringify($('Build Message').first().json.seen) }}",
+        "mode": "each",
         "options": {
           "fileName": "processed_urls.json"
         }
@@ -206,7 +218,7 @@
       "type": "n8n-nodes-base.convertToFile",
       "typeVersion": 1.1,
       "position": [
-        2040,
+        2260,
         0
       ]
     },
@@ -221,7 +233,7 @@
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1,
       "position": [
-        2260,
+        2480,
         0
       ]
     }
@@ -341,7 +353,7 @@
       "main": [
         [
           {
-            "node": "Convert To File",
+            "node": "Build Dedupe Payload",
             "type": "main",
             "index": 0
           }
@@ -353,6 +365,17 @@
         [
           {
             "node": "Write Dedupe Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Dedupe Payload": {
+      "main": [
+        [
+          {
+            "node": "Convert To File",
             "type": "main",
             "index": 0
           }
