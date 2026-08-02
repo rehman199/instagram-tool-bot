@@ -104,12 +104,48 @@ action: apply label `ReelBot`. The workflow polls `label:ReelBot`.
 
 ### 5. Meta WhatsApp
 
-Create an app, add the WhatsApp product, register the sending number, verify
-your own number as a recipient, and generate a **permanent** System User token —
-the default test token expires in 24h and sending silently stops. No webhook or
-callback URL is needed; this workflow only sends.
+Create an app, add the WhatsApp product, register the sending number, and verify
+your own number as a recipient. No webhook or callback URL is needed; this
+workflow only sends.
+
+**Permanent token.** The token shown on *WhatsApp → Step 1. Try it out* expires
+in 24 hours, after which sending silently stops. Generate a System User token
+instead, at business.facebook.com/settings → Users → System Users:
+
+1. Add a system user with the **Admin** role.
+2. **Assign assets** — assign *both* the app **and** the WhatsApp Account, each
+   with full control. Assigning only the app produces `(#131005) Access denied`
+   on send while still allowing reads, which is a confusing failure to debug.
+3. Generate a token with expiration **Never** and both
+   `whatsapp_business_messaging` and `whatsapp_business_management`.
+
+Permissions are fixed when the token is generated; changing them means
+generating a new token.
+
+## The 24-hour customer service window
+
+**This is the main operational constraint, and it fails silently.**
+
+WhatsApp only allows free-form business messages within 24 hours of *you*
+messaging the business number. Outside that window the API still returns HTTP
+200 with a `wamid`, and the message is never delivered — n8n shows success while
+nothing arrives on the phone.
+
+Meta's only supported way around this is a message template, which is free
+*inside* the window but **charged per message outside** it, so it does not
+provide a free escape.
+
+To keep this working at zero cost, keep the window open: send any message to the
+sending number from your phone. The simplest habit is to **reply to each result
+you receive** — every message you send resets the window for another 24 hours,
+so regular use sustains itself. After a quiet stretch of more than a day, send
+one message before expecting delivery.
+
+If silent drops become annoying, switching delivery to email or a push service
+such as ntfy removes the window entirely and stays free.
 
 ## Daily use
 
 Instagram reel → Share → Gmail → send to yourself with `reel` in the subject.
-Result arrives on WhatsApp within a poll interval plus ~30–90s of processing.
+Result arrives on WhatsApp within a poll interval plus ~30–90s of processing,
+provided the customer service window is open.
