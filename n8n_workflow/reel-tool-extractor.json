@@ -83,7 +83,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:8899/process",
+        "url": "http://helper:8899/process",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ url: $json.reelUrl }) }}",
@@ -141,7 +141,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:8899/resolve",
+        "url": "http://helper:8899/resolve",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ names: $json.unresolved, context: '' }) }}",

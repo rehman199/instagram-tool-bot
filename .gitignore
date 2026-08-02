@@ -7,6 +7,9 @@ n8n_data/
 # Runtime state, not source
 shared/processed_urls.json
 
+# Whisper weights, downloaded on first run
+models/
+
 # Python
 helper/venv/
 helper/__pycache__/

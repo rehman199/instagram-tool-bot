@@ -7,9 +7,9 @@ makes outbound calls.
 ```
 Instagram share → Gmail (label: ReelBot)
   → n8n (polls Gmail API)
-    → helper /process  (yt-dlp → ffmpeg → faster-whisper → tesseract)
+    → helper container /process  (yt-dlp → ffmpeg → faster-whisper → tesseract)
     → OpenRouter free model (structured extraction, multi-tool)
-    → helper /resolve   (GitHub search for tools with no link)
+    → helper container /resolve   (GitHub search for tools with no link)
     → WhatsApp Cloud API (send only)
 ```
 
@@ -32,44 +32,38 @@ discarded, so the bot never invents a link.
 
 | Path | What |
 |---|---|
-| `helper/main.py` | FastAPI service: download, transcribe, OCR |
-| `docker-compose.yml` | n8n container |
+| `helper/main.py` | FastAPI service: download, transcribe, OCR, link lookup |
+| `helper/Dockerfile` | Helper image, bundles ffmpeg + tesseract |
+| `docker-compose.yml` | Both containers: `helper` and `n8n` |
 | `n8n_workflow/reel-tool-extractor.json` | Importable n8n workflow |
-| `com.rehmanaziz.reelhelper.plist` | launchd job so the helper survives reboots |
 | `shared/processed_urls.json` | Dedupe store (mounted into n8n at `/data/shared`) |
+| `models/` | Cached Whisper weights (gitignored) |
 
 ## Setup
 
 ### 1. Helper service
 
-Already installed into `helper/venv`. Run it manually:
+Nothing to install on the host — the helper is a container defined by
+`helper/Dockerfile`, carrying its own ffmpeg, tesseract, and Python
+dependencies. `docker compose up -d` starts it alongside n8n, and n8n reaches
+it over the compose network as `http://helper:8899`.
+
+Port 8899 is published on loopback only, for debugging:
 
 ```bash
-cd ~/projects/instagram-tool-bot/helper && ./venv/bin/uvicorn main:app --host 127.0.0.1 --port 8899
+curl -s http://127.0.0.1:8899/health
 ```
 
-Install as a permanent background service:
-
-```bash
-cp ~/projects/instagram-tool-bot/com.rehmanaziz.reelhelper.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/com.rehmanaziz.reelhelper.plist
-```
-
-It binds loopback only. Docker Desktop still reaches it from the n8n container
-via `host.docker.internal` — verified working, and nothing is exposed to your LAN.
+Whisper weights (~460MB) download on the first transcription and are cached in
+`./models`, so rebuilds do not re-download them.
 
 ### 2. Instagram cookies (only if downloads start failing)
 
-Anonymous downloading was verified working against a real public reel, so no
+Anonymous downloading was verified working against real public reels, so no
 cookies are needed for now. If Instagram starts refusing (`empty media
 response`), export cookies from a logged-in browser to a Netscape-format
-`cookies.txt` and point the helper at it:
-
-```bash
-launchctl setenv IG_COOKIES_FILE ~/projects/instagram-tool-bot/cookies.txt
-```
-
-Set the same variable in your shell if running uvicorn manually. Without it,
-`/process` fails on most reels.
+`cookies.txt`, mount it into the helper container, and set
+`IG_COOKIES_FILE` to the mounted path in `docker-compose.yml`.
 
 ### 3. n8n
 

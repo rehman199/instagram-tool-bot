@@ -1,7 +1,25 @@
 services:
+  helper:
+    build: ./helper
+    restart: unless-stopped
+    # Bound to loopback only: n8n reaches it over the compose network as
+    # http://helper:8899, the host mapping is just for debugging with curl.
+    ports:
+      - "127.0.0.1:8899:8899"
+    volumes:
+      - ./models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8899/health')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
   n8n:
     image: docker.n8n.io/n8nio/n8n:latest
     restart: unless-stopped
+    depends_on:
+      - helper
     ports:
       - "127.0.0.1:5678:5678"
     environment:
