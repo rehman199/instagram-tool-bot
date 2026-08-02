@@ -10,6 +10,8 @@ services:
       - TZ=${GENERIC_TIMEZONE:-Asia/Karachi}
       - N8N_SECURE_COOKIE=false
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      # Read/Write File nodes are denied by default; allow only the shared dir.
+      - N8N_RESTRICT_FILE_ACCESS_TO=/data/shared
       - WHATSAPP_PHONE_NUMBER_ID=${WHATSAPP_PHONE_NUMBER_ID}
       - WHATSAPP_RECIPIENT=${WHATSAPP_RECIPIENT}
     volumes:
